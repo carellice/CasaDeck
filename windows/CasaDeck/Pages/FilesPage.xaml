@@ -14,20 +14,32 @@
         <Grid>
             <StackPanel>
                 <TextBlock Text="File" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="Doppio clic per aprire una cartella. Trascina qui i file per caricarli." Style="{StaticResource Secondary}" />
+                <TextBlock Text="Doppio clic per aprire una cartella. Ctrl o Maiusc + clic per selezionarne più di uno. Trascina qui i file per caricarli." Style="{StaticResource Secondary}" />
             </StackPanel>
             <CommandBar HorizontalAlignment="Right" DefaultLabelPosition="Right" Background="Transparent" IsOpen="False">
                 <AppBarButton Label="Su" Click="Up_Click" x:Name="UpButton"><AppBarButton.Icon><FontIcon Glyph="&#xE74A;" /></AppBarButton.Icon></AppBarButton>
                 <AppBarButton Label="Aggiorna" Click="Refresh_Click"><AppBarButton.Icon><FontIcon Glyph="&#xE72C;" /></AppBarButton.Icon></AppBarButton>
                 <AppBarButton Label="Carica" Click="Upload_Click"><AppBarButton.Icon><FontIcon Glyph="&#xE898;" /></AppBarButton.Icon></AppBarButton>
                 <AppBarButton Label="Scarica" Click="Download_Click" x:Name="DownloadButton" IsEnabled="False"><AppBarButton.Icon><FontIcon Glyph="&#xE896;" /></AppBarButton.Icon></AppBarButton>
+                <AppBarButton Label="Copia" Click="Copy_Click" x:Name="CopyButton" IsEnabled="False">
+                    <AppBarButton.Icon><FontIcon Glyph="&#xE8C8;" /></AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="C" /></AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
+                <AppBarButton Label="Taglia" Click="Cut_Click" x:Name="CutButton" IsEnabled="False">
+                    <AppBarButton.Icon><FontIcon Glyph="&#xE8C6;" /></AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="X" /></AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
+                <AppBarButton Label="Incolla" Click="Paste_Click" x:Name="PasteButton" IsEnabled="False">
+                    <AppBarButton.Icon><FontIcon Glyph="&#xE77F;" /></AppBarButton.Icon>
+                    <AppBarButton.KeyboardAccelerators><KeyboardAccelerator Modifiers="Control" Key="V" /></AppBarButton.KeyboardAccelerators>
+                </AppBarButton>
             </CommandBar>
         </Grid>
         <BreadcrumbBar x:Name="Crumbs" Grid.Row="1" ItemClicked="Crumbs_ItemClicked" />
         <InfoBar x:Name="Error" Grid.Row="2" Severity="Error" IsClosable="False" />
         <Border Grid.Row="3" Style="{StaticResource Card}" Padding="6">
             <Grid>
-                <ListView x:Name="List" SelectionMode="Single" DoubleTapped="List_DoubleTapped" SelectionChanged="List_SelectionChanged"
+                <ListView x:Name="List" SelectionMode="Extended" DoubleTapped="List_DoubleTapped" SelectionChanged="List_SelectionChanged"
                           KeyDown="List_KeyDown">
                     <ListView.ItemContainerTransitions>
                         <TransitionCollection>

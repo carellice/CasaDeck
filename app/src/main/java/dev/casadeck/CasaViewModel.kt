@@ -152,6 +152,12 @@ class CasaViewModel(app: Application) : AndroidViewModel(app) {
         enqueueDownload(url, name, prefs.access)
     }
 
+    /** copy | move into [to]; true when CasaOS accepted the task. */
+    suspend fun operate(type: String, from: List<String>, to: String) = guard {
+        api.operate(type, from, to)
+        message.value = if (type == "move") "Spostamento avviato" else "Copia avviata"
+    } != null
+
     fun enqueueDownload(url: String, name: String, auth: String? = null) {
         val dm = getApplication<Application>().getSystemService(DownloadManager::class.java)
         runCatching {

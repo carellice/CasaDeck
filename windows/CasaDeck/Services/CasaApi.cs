@@ -129,6 +129,16 @@ public static class CasaApi
         });
     }
 
+    /** type: copy | move. CasaOS runs it as a background task (same as its web UI); names already in [to] are skipped, never overwritten. */
+    public static Task Operate(string type, IEnumerable<string> from, string to) =>
+        Authed("/v1/batch/task", HttpMethod.Post, new JsonObject
+        {
+            ["type"] = type,
+            ["item"] = new JsonArray(from.Select(f => (JsonNode)new JsonObject { ["from"] = f }).ToArray()),
+            ["to"] = to,
+            ["style"] = "skip",
+        });
+
     /** Single-chunk upload in the simple-uploader format CasaOS expects. */
     public static Task Upload(string dir, string localPath, IProgress<double> progress) => WithRefresh(async () =>
     {

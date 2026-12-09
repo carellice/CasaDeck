@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.casadeck.CasaViewModel
 import dev.casadeck.data.FileEntry
+import kotlinx.coroutines.launch
 
 private fun parentOf(p: String) = p.substringBeforeLast('/').ifEmpty { "/" }
 
@@ -37,9 +38,29 @@ fun FilesScreen(vm: CasaViewModel) {
     var forward by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<FileEntry?>(null) }
+    // multi-select: long press starts it, then taps toggle; it covers the open folder only
+    var selected by remember { mutableStateOf(setOf<FileEntry>()) }
+    // copied or cut items waiting for "Incolla qui": (copy | move, paths)
+    var clip by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(path) { selected = emptySet() }
     val upload by vm.upload.collectAsState()
     val cs = MaterialTheme.colorScheme
     BackHandler(path != "/") { forward = false; path = parentOf(path) }
+    BackHandler(selected.isNotEmpty()) { selected = emptySet() }
+    fun toggle(f: FileEntry) { selected = if (f in selected) selected - f else selected + f }
+    fun paste() {
+        val (type, from) = clip ?: return
+        val to = path
+        scope.launch {
+            if (vm.operate(type, from, to)) {
+                clip = null
+                // CasaOS works in the background: refresh once it has had a moment
+                kotlinx.coroutines.delay(1500)
+                reload++
+            }
+        }
+    }
     // document pickers (not GetContent): their grants can be persisted, so the background upload can still read the files
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.uploadFiles(path, uris)
@@ -66,7 +87,16 @@ fun FilesScreen(vm: CasaViewModel) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("File", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp))
+        AnimatedContent(selected.isNotEmpty(), label = "header") { selecting ->
+            if (!selecting) Text("File", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp))
+            else Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ selected = emptySet() }) { Icon(Icons.Rounded.Close, "Annulla selezione") }
+                Text("${selected.size} selezionati", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton({ clip = "copy" to selected.map { it.path }; selected = emptySet() }) { Icon(Icons.Rounded.ContentCopy, "Copia") }
+                IconButton({ clip = "move" to selected.map { it.path }; selected = emptySet() }) { Icon(Icons.Rounded.ContentCut, "Taglia") }
+                IconButton({ selected.forEach(vm::download); selected = emptySet() }) { Icon(Icons.Rounded.Download, "Scarica") }
+            }
+        }
         val crumbs = listOf("/") + path.split('/').filter { it.isNotEmpty() }
         val crumbState = rememberLazyListState()
         LaunchedEffect(crumbs.size) { crumbState.animateScrollToItem(crumbs.lastIndex) }
@@ -103,8 +133,12 @@ fun FilesScreen(vm: CasaViewModel) {
             },
             label = "folder",
         ) { p ->
-            FolderList(vm, p, reload, { menu = it }) { f ->
-                if (f.isDir) { forward = true; path = f.path } else menu = f
+            FolderList(vm, p, reload, selected, ::toggle) { f ->
+                when {
+                    selected.isNotEmpty() -> toggle(f)
+                    f.isDir -> { forward = true; path = f.path }
+                    else -> menu = f
+                }
             }
         }
     }
@@ -128,8 +162,27 @@ fun FilesScreen(vm: CasaViewModel) {
                 }
             }
         }
+        // paste banner: stays while browsing, so the target folder can be picked
         AnimatedVisibility(
-            upload == null, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = 100.dp),
+            upload == null && clip != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            val (type, from) = clip ?: ("copy" to emptyList())
+            Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHigh, shadowElevation = 8.dp) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (type == "move") Icons.Rounded.ContentCut else Icons.Rounded.ContentCopy, null, tint = cs.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${if (from.size == 1) from[0].substringAfterLast('/') else "${from.size} elementi"} da ${if (type == "move") "spostare" else "copiare"}",
+                        Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
+                    )
+                    TextButton({ clip = null }) { Text("Annulla") }
+                    Button(::paste) { Text("Incolla qui") }
+                }
+            }
+        }
+        AnimatedVisibility(
+            upload == null && clip == null && selected.isEmpty(), Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = 100.dp),
             enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut(),
         ) {
             Box {
@@ -180,7 +233,7 @@ private fun FileSheet(f: FileEntry, onDismiss: () -> Unit, onDownload: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderList(vm: CasaViewModel, path: String, reload: Int, onLong: (FileEntry) -> Unit, onClick: (FileEntry) -> Unit) {
+private fun FolderList(vm: CasaViewModel, path: String, reload: Int, selected: Set<FileEntry>, onLong: (FileEntry) -> Unit, onClick: (FileEntry) -> Unit) {
     var entries by remember(path) { mutableStateOf<List<FileEntry>?>(null) }
     LaunchedEffect(path, reload) { entries = vm.files(path) ?: emptyList() }
     val list = entries
@@ -200,13 +253,16 @@ private fun FolderList(vm: CasaViewModel, path: String, reload: Int, onLong: (Fi
             }
             else -> itemsIndexed(list, key = { _, f -> f.path }) { i, f ->
                 val (icon, color) = iconFor(f)
+                val on = f in selected
                 Row(
                     Modifier.staggerIn(i).fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .background(if (on) cs.primary.copy(alpha = 0.14f) else Color.Transparent)
                         .combinedClickable(onLongClick = { onLong(f) }) { onClick(f) }
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconBadge(color) { Icon(icon, null, tint = color) }
+                    if (on) IconBadge(cs.primary) { Icon(Icons.Rounded.CheckCircle, "Selezionato", tint = cs.primary) }
+                    else IconBadge(color) { Icon(icon, null, tint = color) }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -215,7 +271,7 @@ private fun FolderList(vm: CasaViewModel, path: String, reload: Int, onLong: (Fi
                             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                         )
                     }
-                    Icon(if (f.isDir) Icons.Rounded.ChevronRight else Icons.Rounded.MoreVert, null, tint = cs.onSurfaceVariant)
+                    if (selected.isEmpty()) Icon(if (f.isDir) Icons.Rounded.ChevronRight else Icons.Rounded.MoreVert, null, tint = cs.onSurfaceVariant)
                 }
             }
         }

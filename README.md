@@ -43,7 +43,7 @@
 
 - **Live dashboard** — CPU, RAM, disk, temperature, network speed and a 90-second CPU load chart.
 - **Apps** — see and open the apps installed on your CasaOS, with their running status.
-- **File manager** — browse your server, upload files and whole folders (uploads continue in the background).
+- **File manager** — browse your server, upload files and whole folders (uploads continue in the background); select several items to copy, cut and paste them elsewhere or download them together.
 - **SSH terminal** — connect to your server's shell; the password stays in memory only while the app is open.
 - **Home screen widgets** — server resources, server status and a CasaOS apps grid.
 - **Quick Settings tile** — jump to your apps from the notification shade.

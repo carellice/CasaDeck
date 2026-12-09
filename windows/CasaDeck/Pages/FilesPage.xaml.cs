@@ -29,12 +29,14 @@ public sealed partial class FilesPage : Page
 {
     /** Kept across tab switches, like the Android app. */
     static string path = "/DATA";
+    /** Copied or cut items waiting for Incolla: (copy | move, paths). Kept across tab switches too. */
+    static (string Type, List<string> Paths)? clip;
     bool transferring;
 
     public FilesPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => Open(path);
+        Loaded += (_, _) => { Open(path); ShowClip(); };
     }
 
     async void Open(string p)
@@ -73,21 +75,62 @@ public sealed partial class FilesPage : Page
 
     void List_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (List.SelectedItem is FileItem { Entry.IsDir: true } f) Open(f.Entry.Path);
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is FileItem { Entry.IsDir: true } f) Open(f.Entry.Path);
     }
+
+    List<FileEntry> Selected => List.SelectedItems.OfType<FileItem>().Select(i => i.Entry).ToList();
 
     void List_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter && List.SelectedItem is FileItem { Entry.IsDir: true } f) Open(f.Entry.Path);
+        if (e.Key == Windows.System.VirtualKey.Enter && List.SelectedItems.Count == 1 && List.SelectedItem is FileItem { Entry.IsDir: true } f) Open(f.Entry.Path);
         else if (e.Key == Windows.System.VirtualKey.Back) Open(ParentOf(path));
     }
 
-    void List_SelectionChanged(object sender, SelectionChangedEventArgs e) => DownloadButton.IsEnabled = List.SelectedItem != null;
+    void List_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        DownloadButton.IsEnabled = CopyButton.IsEnabled = CutButton.IsEnabled = List.SelectedItems.Count > 0;
+
+    void Copy_Click(object sender, RoutedEventArgs e) => SetClip("copy");
+    void Cut_Click(object sender, RoutedEventArgs e) => SetClip("move");
+
+    void SetClip(string type)
+    {
+        var items = Selected;
+        if (items.Count == 0) return;
+        clip = (type, items.Select(f => f.Path).ToList());
+        ShowClip();
+        var what = items.Count == 1 ? items[0].Name : $"{items.Count} elementi";
+        ShellPage.Current?.Notify($"{what}: apri la cartella di destinazione e premi Incolla", InfoBarSeverity.Informational);
+    }
+
+    void ShowClip()
+    {
+        PasteButton.IsEnabled = clip != null;
+        PasteButton.Label = clip is { } c ? $"Incolla ({c.Paths.Count})" : "Incolla";
+    }
+
+    async void Paste_Click(object sender, RoutedEventArgs e)
+    {
+        if (clip is not { } c) return;
+        var dir = path;
+        try
+        {
+            await CasaApi.Operate(c.Type, c.Paths, dir);
+            clip = null;
+            ShowClip();
+            ShellPage.Current?.Notify(c.Type == "move" ? "Spostamento avviato" : "Copia avviata", InfoBarSeverity.Success);
+            // CasaOS works in the background: refresh once it has had a moment
+            await Task.Delay(1500);
+            if (path == dir) Open(dir);
+        }
+        catch (CasaException ex) { ShellPage.Current?.Notify(ex.Message, InfoBarSeverity.Error); }
+    }
 
     async void Download_Click(object sender, RoutedEventArgs e)
     {
-        if (List.SelectedItem is not FileItem item || transferring) return;
-        var f = item.Entry;
+        var items = Selected;
+        if (items.Count == 0 || transferring) return;
+        if (items.Count > 1) { await DownloadMany(items); return; }
+        var f = items[0];
         var name = f.IsDir ? f.Name + ".zip" : f.Name;
         var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
         var ext = Path.GetExtension(name);
@@ -101,6 +144,28 @@ public sealed partial class FilesPage : Page
             stream.SetLength(0);
             await CasaApi.Download(f, stream, progress);
         }, $"{name} scaricato");
+    }
+
+    /** Several items go into one picked folder: files as-is, folders as zip, without overwriting what is there. */
+    async Task DownloadMany(List<FileEntry> items)
+    {
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, App.Window.Hwnd);
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder == null) return;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var f = items[i];
+            var name = f.IsDir ? f.Name + ".zip" : f.Name;
+            var target = await folder.CreateFileAsync(name, CreationCollisionOption.GenerateUniqueName);
+            if (!await Run($"Scarico {name} ({i + 1} di {items.Count})", async progress =>
+            {
+                await using var stream = await target.OpenStreamForWriteAsync();
+                await CasaApi.Download(f, stream, progress);
+            }, null)) return;
+        }
+        ShellPage.Current?.Notify($"{items.Count} elementi scaricati in {folder.Name}", InfoBarSeverity.Success);
     }
 
     async void Upload_Click(object sender, RoutedEventArgs e)

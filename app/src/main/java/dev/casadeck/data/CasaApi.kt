@@ -122,6 +122,15 @@ class CasaApi(private val prefs: Prefs) {
     /** Folders are zipped server-side by /v1/batch (same as the CasaOS web UI). */
     fun zipUrl(path: String) = "${prefs.serverUrl}/v1/batch?format=zip&files=${enc(path)}"
 
+    /**
+     * type: copy | move. CasaOS runs it as a background task (same as its web UI);
+     * names already in [to] are skipped, never overwritten.
+     */
+    suspend fun operate(type: String, from: List<String>, to: String) {
+        val items = JSONArray(from.map { JSONObject().put("from", it) })
+        authed("/v1/batch/task", "POST", JSONObject().put("type", type).put("item", items).put("to", to).put("style", "skip").toString())
+    }
+
     /** Web terminal websocket. Token goes in the query: websockets cannot send headers from JS. */
     fun sshUrl(user: String, pass: String, port: String, cols: Int, rows: Int) =
         prefs.serverUrl.replaceFirst("http", "ws") +
